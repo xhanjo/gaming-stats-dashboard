@@ -172,4 +172,60 @@ func TestAnalyticsSampleEdges(t *testing.T) {
 	if s := calculateStability(bad); s.SampleSize != 1 || s.Score != 0 || s.StatusText != "Недостатньо даних" {
 		t.Fatal(s)
 	}
+	var ms []PlayerMatchStats
+	for i := range 200 {
+		m := PlayerMatchStats{Result: "0", Kills: "15", Deaths: "10", ADR: "81.8", Rounds: "20", Entries: "3", EntryWins: "2", OneCount: "1", OneWins: "0", TwoCount: "1", TwoWins: "0", SniperKills: "0", DamageUtility: "120", UtilityThrows: "10", UtilityHits: "4", FlashHits: "6", Peers: &UtilityTotals{Players: 9, Damage: 720, Throws: 90, Hits: 36, Flashes: 36}}
+		if i < 115 {
+			m.Result = "1"
+		}
+		if i%2 == 0 {
+			m.ADR = "81.9"
+		}
+		ms = append(ms, m)
+	}
+	f := CalculateStatsFromHistory(ms, 3003)
+	a := f.Analytics
+	if a.WinConditions.BaselineWinRate != 57.5 || a.WinConditions.HighADR.TotalMatches != 100 || a.WinConditions.HighADR.ThresholdVal != "81.9" {
+		t.Fatal(a.WinConditions)
+	}
+	if e := a.EloScenarios; e.Step != 25 || e.FinalExpected != 3053 || e.FinalPessimistic != 2953 || e.FinalOptimistic != 3153 {
+		t.Fatal(e)
+	}
+	if e := a.PremiumEloScenarios; e.Step != 30 || e.FinalExpected != 3063 || e.FinalPessimistic != 2943 || e.FinalOptimistic != 3183 {
+		t.Fatal(e)
+	}
+}
+
+func TestReachableEloPaths(t *testing.T) {
+	for wins := 0; wins <= 200; wins++ {
+		matches := make([]PlayerMatchStats, 200)
+		for i := range matches {
+			matches[i].Result = "0"
+			if i < wins {
+				matches[i].Result = "1"
+			}
+		}
+		for _, step := range []int{25, 30} {
+			e := simulateWithStep(3003, matches, 10, step)
+			for _, scenario := range []struct {
+				path        []int
+				wins, final int
+			}{
+				{e.ExpectedPath, e.ExpWins, e.FinalExpected},
+				{e.PessimisticPath, e.PesWins, e.FinalPessimistic},
+				{e.OptimisticPath, e.OptWins, e.FinalOptimistic},
+			} {
+				previous := 3003
+				for _, rating := range scenario.path {
+					if d := rating - previous; d != step && d != -step {
+						t.Fatalf("unexpected step %d", d)
+					}
+					previous = rating
+				}
+				if len(scenario.path) != 10 || previous != scenario.final || previous != 3003+(2*scenario.wins-10)*step {
+					t.Fatal(e)
+				}
+			}
+		}
+	}
 }

@@ -94,7 +94,7 @@ type UtilityTotals struct {
 }
 
 type PlayerMatchStats struct {
-
+	Observation   *EloObservation `json:"elo_observation,omitempty"`
 	Mode          string          `json:"match_mode"`
 	Rounds        string          `json:"rounds"`
 	Entries       string          `json:"Entry Count"`

@@ -52,7 +52,7 @@ func CalculateStatsFromHistory(formHistory []PlayerMatchStats, currentElo int) *
 
 	role := DeterminePlaystyle(avgKills, avgSniper, avgEntry, avgAssists, avgADR, avgHS, avgMulti)
 
-	trendM, _ := CalculateEloRegression(currentElo, formHistory)
+	trendM := CalculateEloRegression(currentElo, formHistory)
 
 	analytics := CalculateAnalytics(formHistory, currentElo, role, avgSniper, avgEntry, avgAssists, avgADR, avgHS, avgMulti)
 	activity := CalculatePlayActivity(formHistory)

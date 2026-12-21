@@ -1,48 +1,85 @@
 package faceit
 
-func CalculateEloRegression(currentElo int, matches []PlayerMatchStats) (float64, int) {
+import (
+	"strings"
+	"time"
+)
+
+type EloObservation struct {
+	MatchID    string `json:"match_id"`
+	FinishedAt int64  `json:"finished_at"`
+	ObservedAt int64  `json:"observed_at"`
+	Elo        int    `json:"elo"`
+	Source     string `json:"source"`
+}
+
+// Only associate a profile read with the latest game if it had already
+// finished before the request. Allow time for asynchronous rating updates.
+func (item MatchHistoryItem) ReadyForObservation(requested time.Time) bool {
+	return item.MatchID != "" && strings.EqualFold(item.Status, "finished") && item.FinishedAt > 0 &&
+		requested.Unix()-item.FinishedAt >= 180
+}
+
+func (item MatchHistoryItem) Observation(elo int, requested, received time.Time) *EloObservation {
+	if !item.ReadyForObservation(requested) || elo <= 0 || received.Before(requested) {
+		return nil
+	}
+	return &EloObservation{item.MatchID, item.FinishedAt, received.Unix(), elo, "faceit_profile"}
+}
+
+// The shared queue name and player subscription do not identify match type.
+func (item MatchHistoryItem) mode() string {
+	if !strings.EqualFold(item.CompetitionType, "matchmaking") {
+		return "unknown"
+	}
+	label := strings.NewReplacer("_", " ", "-", " ").Replace(strings.ToLower(strings.TrimSpace(item.MatchType)))
+	switch label {
+	case "premium", "premium match", "premium super match":
+		return "premium"
+	case "standard", "standard match":
+		return "standard"
+	case "super", "super match":
+		return "super"
+	default:
+		return "unknown"
+	}
+}
+
+func estimatedHistory(currentElo int, matches []PlayerMatchStats) []int {
+	history := make([]int, len(matches))
+	for i, m := range matches {
+		if m.Observation != nil {
+			currentElo = m.Observation.Elo
+		}
+		history[len(matches)-1-i] = currentElo
+		step := eloChangePerMatch
+		if m.Mode == "premium" {
+			step = premiumStep
+		}
+		if isMatchWin(m) {
+			currentElo -= step
+		} else {
+			currentElo += step
+		}
+	}
+	return history
+}
+
+func CalculateEloRegression(currentElo int, matches []PlayerMatchStats) float64 {
+	matches = knownResults(matches)
 	if len(matches) <= 1 {
-		return 0, currentElo
+		return 0
 	}
 
 	n := len(matches)
-	eloHistory := make([]int, n)
-	current := currentElo
-
-	for i := 0; i < n; i++ {
-		eloHistory[n-1-i] = current
-
-		res := matches[i].Result
-		isWin := res == "1" || res == "true"
-
-		if isWin {
-			current -= eloChangePerMatch
-		} else {
-			current += eloChangePerMatch
-		}
+	eloHistory := estimatedHistory(currentElo, matches)
+	// The historical slope is a trend, not a possible single-game Elo change.
+	centre := float64(n-1) / 2
+	var xy, xx float64
+	for i, y := range eloHistory {
+		x := float64(i) - centre
+		xy += x * float64(y)
+		xx += x * x
 	}
-
-	var sumX, sumY, sumXY, sumX2 float64
-	numPoints := float64(n)
-
-	for i, elo := range eloHistory {
-		x := float64(i + 1)
-		y := float64(elo)
-		sumX += x
-		sumY += y
-		sumXY += x * y
-		sumX2 += x * x
-	}
-
-	denom := numPoints*sumX2 - sumX*sumX
-	if denom == 0 {
-		return 0, currentElo
-	}
-
-	m := (numPoints*sumXY - sumX*sumY) / denom
-	b := (sumY - m*sumX) / numPoints
-
-	predictedElo := m*(numPoints+1) + b
-
-	return m, int(predictedElo)
+	return xy / xx
 }

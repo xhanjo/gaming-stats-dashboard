@@ -170,11 +170,15 @@ func CalculateAnalytics(matches []PlayerMatchStats, currentElo int, role string,
 	}
 
 	style := calculatePlaystyle(role, avgSniper, avgEntry, avgAssists, avgADR, avgHS, avgMulti)
+	standard := simulateEloScenarios(currentElo, matches, 10)
 	return &AnalyticsReport{
+		HistoryElo:          estimatedHistory(currentElo, knownResults(matches)),
+		AutoElo:             automaticScenario(standard, matches),
 		Playstyle:           style,
 		Stability:           calculateStability(matches),
 		Clustering:          calculateClusters(matches),
-		EloScenarios: simulateEloScenarios(currentElo, matches, 10),
+		EloScenarios:        standard,
+		PremiumEloScenarios: simulateWithStep(currentElo, matches, 10, premiumStep),
 		WinConditions:       calculateWinConditions(matches, avgADR),
 	}
 }
