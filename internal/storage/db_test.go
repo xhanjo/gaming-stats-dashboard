@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/xhanjo/gaming-stats-dashboard/internal/faceit"
@@ -233,6 +234,9 @@ func TestGetPlayer_WithNullColumns(t *testing.T) {
 		t.Fatalf("Setup table error: %v", err)
 	}
 
+	if err := store.InitTable(ctx); err != nil {
+		t.Fatal(err)
+	}
 	retrieved, err := store.GetPlayer(ctx, "null_user")
 	if err != nil {
 		t.Fatalf("GetPlayer failed on NULL columns: %v", err)
@@ -243,5 +247,29 @@ func TestGetPlayer_WithNullColumns(t *testing.T) {
 	}
 	if retrieved.Avatar != "" || retrieved.Country != "" {
 		t.Errorf("Expected empty string defaults for NULL fields, got avatar=%q country=%q", retrieved.Avatar, retrieved.Country)
+	}
+}
+
+func TestNoCaseIndexPreservesLegacyNames(t *testing.T) {
+	db, err := New(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err = db.InitTable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.db.Exec("INSERT INTO players(player_id,nickname) VALUES ('a','Nick'),('b','NICK')"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.InitTable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var a, b, c int
+	var plan string
+	err = db.db.QueryRow("EXPLAIN QUERY PLAN SELECT player_id FROM players WHERE nickname = ? COLLATE NOCASE", "nick").Scan(&a, &b, &c, &plan)
+	if err != nil || !strings.Contains(plan, "players_nickname_nocase") {
+		t.Fatalf("%s %v", plan, err)
 	}
 }

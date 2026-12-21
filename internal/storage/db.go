@@ -74,7 +74,12 @@ func (s *Storage) InitTable(ctx context.Context) error {
 		recent_total_sniper INTEGER DEFAULT 0 NOT NULL,
 		recent_history TEXT DEFAULT '' NOT NULL,
 		last_updated DATETIME DEFAULT CURRENT_TIMESTAMP
-	);`
+ );
+ CREATE INDEX IF NOT EXISTS players_nickname_nocase ON players(nickname COLLATE NOCASE);
+ CREATE TABLE IF NOT EXISTS history_windows (
+ player_id TEXT PRIMARY KEY REFERENCES players(player_id) ON DELETE CASCADE,
+ ids TEXT NOT NULL, exhausted INTEGER NOT NULL
+ );`
 
 	if _, err := s.db.ExecContext(ctx, query); err != nil {
 		return fmt.Errorf("create table: %w", err)
@@ -182,6 +187,13 @@ func (s *Storage) SavePlayer(ctx context.Context, profile *faceit.PlayerProfile)
 		return fmt.Errorf("upsert player: %w", err)
 	}
 
+	ids, err := json.Marshal(profile.Window)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO history_windows VALUES (?,?,?)", profile.PlayerID, string(ids), profile.Exhausted); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit player: %w", err)
 	}
@@ -198,8 +210,8 @@ func (s *Storage) GetPlayer(ctx context.Context, nickname string) (*faceit.Playe
 		COALESCE(recent_matches_analyzed, 0), COALESCE(recent_avg_kills, 0), COALESCE(recent_avg_adr, 0),
 		COALESCE(recent_avg_hs, 0), COALESCE(recent_avg_kr, 0), COALESCE(recent_total_entry, 0), COALESCE(recent_total_sniper, 0),
 		COALESCE(recent_history, ''),
-		last_updated
-	FROM players WHERE nickname = ? COLLATE NOCASE`
+		last_updated, COALESCE(h.ids,'null'), COALESCE(h.exhausted,0)
+ FROM players LEFT JOIN history_windows h USING(player_id) WHERE nickname = ? COLLATE NOCASE ORDER BY last_updated DESC LIMIT 1`
 
 	row := s.db.QueryRowContext(ctx, query, nickname)
 
@@ -208,15 +220,18 @@ func (s *Storage) GetPlayer(ctx context.Context, nickname string) (*faceit.Playe
 	var kd, winrate, matches, mapStatsText string
 	var rMatches, rEntry, rSniper int
 	var rKills, rADR, rHS, rKR float64
-	var historyText string
+	var historyText, ids string
 	var lastUpdatedStr sql.NullString
 
 	err := row.Scan(&p.PlayerID, &p.Nickname, &p.Avatar, &p.Country, &p.SteamID, &cs2Level, &cs2Elo, &kd, &winrate, &matches, &mapStatsText,
-		&rMatches, &rKills, &rADR, &rHS, &rKR, &rEntry, &rSniper, &historyText, &lastUpdatedStr)
+		&rMatches, &rKills, &rADR, &rHS, &rKR, &rEntry, &rSniper, &historyText, &lastUpdatedStr, &ids, &p.Exhausted)
 	if err != nil {
 		return nil, err
 	}
 
+	if err := json.Unmarshal([]byte(ids), &p.Window); err != nil {
+		return nil, err
+	}
 	if lastUpdatedStr.Valid && lastUpdatedStr.String != "" {
 		for _, layout := range []string{"2006-01-02 15:04:05", time.RFC3339, "2006-01-02T15:04:05Z"} {
 			if t, parseErr := time.Parse(layout, lastUpdatedStr.String); parseErr == nil {
