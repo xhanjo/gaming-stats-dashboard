@@ -35,7 +35,7 @@ func CalculatePlayActivityAt(matches []PlayerMatchStats, now time.Time) *PlayAct
 	uniqueDays := make(map[string]bool)
 	uniqueWeeks := make(map[string]bool)
 	monthCounts := make(map[time.Month]int)
-	matchTimes := make([]time.Time, len(matches))
+	matchTimes := make([]time.Time, 0, len(matches))
 
 	utcHours := make([]int, 24)
 	utcWins := make([]int, 24)
@@ -43,9 +43,13 @@ func CalculatePlayActivityAt(matches []PlayerMatchStats, now time.Time) *PlayAct
 	totalMatches := 0
 	totalWins := 0
 
-	for i, m := range matches {
-		matchTime := parseMatchTimeAt(m, i, now)
-		matchTimes[i] = matchTime
+	for _, m := range matches {
+		ts := ExtractMatchTimestamp(m)
+		if ts <= 0 {
+			continue
+		}
+		matchTime := time.Unix(ts, 0).In(now.Location())
+		matchTimes = append(matchTimes, matchTime)
 
 		totalMatches++
 		isWin := isMatchWin(m)
@@ -86,6 +90,9 @@ func CalculatePlayActivityAt(matches []PlayerMatchStats, now time.Time) *PlayAct
 		monthCounts[matchTime.Month()]++
 	}
 
+	if totalMatches == 0 {
+		return nil
+	}
 	// 1. Пошук найактивнішої години:
 	// FACEIT використовує стандартні 3-годинні інтервали UTC (..., 8-11, 11-14, 14-17, 17-20, 20-23).
 	// Якщо знайдено інтервал із високою концентрацією матчів, беремо його вінрейт та пікову годину в локальному часі.
@@ -274,12 +281,19 @@ func calculateDailyTrend(matchTimes []time.Time) (float64, string, string) {
 	return 0, "", ""
 }
 
-func isMatchWin(m PlayerMatchStats) bool {
+func isMatchWin(m PlayerMatchStats) bool { return outcome(m) == "1" }
+func outcome(m PlayerMatchStats) string {
 	res := m.Result
 	if res == "" {
 		res = m.I10
 	}
-	return res == "1" || res == "true"
+	switch res {
+	case "1", "true":
+		return "1"
+	case "0", "false":
+		return "0"
+	}
+	return ""
 }
 
 // ExtractMatchTimestamp повертає Unix timestamp матчу в секундах
@@ -355,15 +369,4 @@ func MergeMatchHistories(batches ...[]PlayerMatchStats) []PlayerMatchStats {
 	}
 
 	return merged
-}
-
-func parseMatchTimeAt(m PlayerMatchStats, fallbackIndex int, refTime time.Time) time.Time {
-	ts := ExtractMatchTimestamp(m)
-	if ts > 0 {
-		return time.Unix(ts, 0)
-	}
-
-	// Fallback для синтетичних або тестових даних
-	d := refTime.AddDate(0, 0, -(fallbackIndex % 5))
-	return time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, d.Location())
 }
