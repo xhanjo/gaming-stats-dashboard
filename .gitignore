@@ -33,3 +33,5 @@ go.work.sum
 
 stats.db*
 
+node_modules/
+/demo-test
