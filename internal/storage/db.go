@@ -76,6 +76,12 @@ func (s *Storage) InitTable(ctx context.Context) error {
 		last_updated DATETIME DEFAULT CURRENT_TIMESTAMP
  );
  CREATE INDEX IF NOT EXISTS players_nickname_nocase ON players(nickname COLLATE NOCASE);
+ CREATE TABLE IF NOT EXISTS elo_observations (
+ player_id TEXT NOT NULL, match_id TEXT NOT NULL,
+ finished_at INTEGER NOT NULL, observed_at INTEGER NOT NULL,
+ elo INTEGER NOT NULL CHECK(elo > 0), source TEXT NOT NULL,
+ PRIMARY KEY(player_id, match_id)
+ );
  CREATE TABLE IF NOT EXISTS history_windows (
  player_id TEXT PRIMARY KEY REFERENCES players(player_id) ON DELETE CASCADE,
  ids TEXT NOT NULL, exhausted INTEGER NOT NULL
