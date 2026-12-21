@@ -2,25 +2,28 @@ package faceit
 
 import "math"
 
+func matchKD(m PlayerMatchStats) (float64, bool) {
+	k, a := countField(m.Kills)
+	d, b := countField(m.Deaths)
+	if !a || !b || d == 0 {
+		return 0, false
+	}
+	return float64(k) / float64(d), true
+}
+
 func calculateStability(matches []PlayerMatchStats) StabilityReport {
-	n := len(matches)
-	if n == 0 {
-		return StabilityReport{Score: 0, StatusText: "Низька", ColorHex: "#ef4444"}
-	}
-
-	kdArray := make([]float64, n)
+	var kdArray []float64
 	var sumKD float64
-	for i, m := range matches {
-		k := parseFloatSafe(m.Kills)
-		d := parseFloatSafe(m.Deaths)
-		if d <= 0 {
-			d = 1
+	for _, m := range matches {
+		if kd, ok := matchKD(m); ok {
+			kdArray = append(kdArray, kd)
+			sumKD += kd
 		}
-		kd := k / d
-		kdArray[i] = kd
-		sumKD += kd
 	}
-
+	n := len(kdArray)
+	if n < 2 {
+		return StabilityReport{SampleSize: n, StatusText: "Недостатньо даних", ColorHex: "#9ca3af"}
+	}
 	meanKD := sumKD / float64(n)
 
 	var sumSquaredDiffs float64
@@ -49,7 +52,7 @@ func calculateStability(matches []PlayerMatchStats) StabilityReport {
 	}
 
 	return StabilityReport{
-		Score:      score,
+		SampleSize: n, Score: score,
 		StatusText: statusText,
 		ColorHex:   colorHex,
 		KDStdDev:   kdStdDev,

@@ -7,6 +7,7 @@ import (
 )
 
 func calculateWinConditions(matches []PlayerMatchStats, avgADR float64) WinConditionsReport {
+	matches = knownResults(matches)
 	n := len(matches)
 	if n == 0 {
 		return WinConditionsReport{}
@@ -25,20 +26,14 @@ func calculateWinConditions(matches []PlayerMatchStats, avgADR float64) WinCondi
 			totalWins++
 		}
 
-		adr := parseFloatSafe(m.ADR)
-		if adr >= avgADR && avgADR > 0 {
+		if adr, ok := number(m.ADR); ok && adr+1e-9 >= avgADR {
 			highAdrMatches++
 			if isWin {
 				highAdrWins++
 			}
 		}
 
-		k := parseFloatSafe(m.Kills)
-		d := parseFloatSafe(m.Deaths)
-		if d <= 0 {
-			d = 1
-		}
-		if (k / d) >= 1.15 {
+		if kd, ok := matchKD(m); ok && kd >= 1.15 {
 			highKdMatches++
 			if isWin {
 				highKdWins++
@@ -70,22 +65,20 @@ func calculateWinConditions(matches []PlayerMatchStats, avgADR float64) WinCondi
 		}
 	}
 
-	baseline := int(math.Round(float64(totalWins) / float64(n) * 100))
-
-	calcWR := func(wins, total int) int {
+	calcWR := func(wins, total int) float64 {
 		if total == 0 {
 			return 0
 		}
-		return int(math.Round(float64(wins) / float64(total) * 100))
+		return 100 * float64(wins) / float64(total)
 	}
-
+	baseline := calcWR(totalWins, n)
 	highAdrWR := calcWR(highAdrWins, highAdrMatches)
 	highKdWR := calcWR(highKdWins, highKdMatches)
 	highKillsWR := calcWR(highKillsWins, highKillsMatches)
 	highEntryWR := calcWR(highEntryWins, highEntryMatches)
 	highAssistWR := calcWR(highAssistWins, highAssistMatches)
 
-	getColor := func(wr, base int) string {
+	getColor := func(wr, base float64) string {
 		if wr >= base+5 {
 			return "text-green-400"
 		}
@@ -95,25 +88,33 @@ func calculateWinConditions(matches []PlayerMatchStats, avgADR float64) WinCondi
 		return "text-yellow-400"
 	}
 
-	roundedADR := int(math.Round(avgADR))
+	optional := func(v float64, n int) *float64 {
+		if n == 0 {
+			return nil
+		}
+		v = math.Round(v*10) / 10
+		return &v
+	}
+	threshold := strconv.FormatFloat(math.Ceil(avgADR*10-1e-8)/10, 'f', 1, 64)
 
 	return WinConditionsReport{
-		BaselineWinRate: baseline,
+		SampleSize:      n,
+		BaselineWinRate: math.Round(baseline*10) / 10,
 		HighADR: WinConditionMetric{
-			Label:            fmt.Sprintf("ADR вище норми (≥%d)", roundedADR),
-			Description:      fmt.Sprintf("Шкода за раунд вища за ваш середній показник (%d)", roundedADR),
-			ThresholdVal:     strconv.Itoa(roundedADR),
-			WinRate:          highAdrWR,
-			DiffFromBaseline: highAdrWR - baseline,
+			Label:            fmt.Sprintf("ADR ≥ %s", threshold),
+			Description:      "Шкода за раунд не нижча за середню у вибірці",
+			ThresholdVal:     threshold,
+			WinRate:          optional(highAdrWR, highAdrMatches),
+			DiffFromBaseline: optional(highAdrWR-baseline, highAdrMatches),
 			TotalMatches:     highAdrMatches,
 			ColorClass:       getColor(highAdrWR, baseline),
 		},
 		HighKD: WinConditionMetric{
-			Label:            "K/D більше 1.15",
+			Label:            "K/D ≥ 1.15",
 			Description:      "Упевнений позитивний баланс кілів до смертей",
 			ThresholdVal:     "1.15",
-			WinRate:          highKdWR,
-			DiffFromBaseline: highKdWR - baseline,
+			WinRate:          optional(highKdWR, highKdMatches),
+			DiffFromBaseline: optional(highKdWR-baseline, highKdMatches),
 			TotalMatches:     highKdMatches,
 			ColorClass:       getColor(highKdWR, baseline),
 		},
@@ -121,8 +122,8 @@ func calculateWinConditions(matches []PlayerMatchStats, avgADR float64) WinCondi
 			Label:            "18+ Кілів за гру",
 			Description:      "Високий індивідуальний імпакт та фрагінг (MR12)",
 			ThresholdVal:     "18",
-			WinRate:          highKillsWR,
-			DiffFromBaseline: highKillsWR - baseline,
+			WinRate:          optional(highKillsWR, highKillsMatches),
+			DiffFromBaseline: optional(highKillsWR-baseline, highKillsMatches),
 			TotalMatches:     highKillsMatches,
 			ColorClass:       getColor(highKillsWR, baseline),
 		},
@@ -130,8 +131,8 @@ func calculateWinConditions(matches []PlayerMatchStats, avgADR float64) WinCondi
 			Label:            "2+ First Kills (Ентрі)",
 			Description:      "Відкриття раундів першим фрагом у раунді",
 			ThresholdVal:     "2",
-			WinRate:          highEntryWR,
-			DiffFromBaseline: highEntryWR - baseline,
+			WinRate:          optional(highEntryWR, highEntryMatches),
+			DiffFromBaseline: optional(highEntryWR-baseline, highEntryMatches),
 			TotalMatches:     highEntryMatches,
 			ColorClass:       getColor(highEntryWR, baseline),
 		},
@@ -139,8 +140,8 @@ func calculateWinConditions(matches []PlayerMatchStats, avgADR float64) WinCondi
 			Label:            "5+ Асистів за гру",
 			Description:      "Командна підтримка, асисти та спільні розміни",
 			ThresholdVal:     "5",
-			WinRate:          highAssistWR,
-			DiffFromBaseline: highAssistWR - baseline,
+			WinRate:          optional(highAssistWR, highAssistMatches),
+			DiffFromBaseline: optional(highAssistWR-baseline, highAssistMatches),
 			TotalMatches:     highAssistMatches,
 			ColorClass:       getColor(highAssistWR, baseline),
 		},

@@ -11,13 +11,14 @@ func calculateClusters(matches []PlayerMatchStats) ClusterReport {
 	var starPts, midPts, lowPts []ClusterPoint
 
 	for i, m := range matches {
-		k := parseFloatSafe(m.Kills)
-		d := parseFloatSafe(m.Deaths)
-		if d <= 0 {
-			d = 1
+		kd, valid := matchKD(m)
+		if !valid {
+			continue
 		}
-		kd := k / d
-		adr := parseFloatSafe(m.ADR)
+		adr, ok := number(m.ADR)
+		if !ok {
+			continue
+		}
 
 		pt := ClusterPoint{
 			KD:         math.Round(kd*100) / 100,
@@ -37,9 +38,13 @@ func calculateClusters(matches []PlayerMatchStats) ClusterReport {
 		}
 	}
 
-	starPct := int(math.Round(float64(len(starPts)) / float64(n) * 100))
-	midPct := int(math.Round(float64(len(midPts)) / float64(n) * 100))
-	lowPct := int(math.Round(float64(len(lowPts)) / float64(n) * 100))
+	n = len(starPts) + len(midPts) + len(lowPts)
+	if n == 0 {
+		return ClusterReport{}
+	}
+	starPct := math.Round(float64(len(starPts))*1000/float64(n)) / 10
+	midPct := math.Round(float64(len(midPts))*1000/float64(n)) / 10
+	lowPct := math.Round(float64(len(lowPts))*1000/float64(n)) / 10
 
 	return ClusterReport{
 		StarPoints:  starPts,

@@ -58,8 +58,8 @@ func TestCalculateClusters(t *testing.T) {
 	if len(res.LowPoints) != 1 {
 		t.Errorf("Expected 1 low point, got %d", len(res.LowPoints))
 	}
-	if res.StarPercent != 33 {
-		t.Errorf("Expected 33%% star, got %d%%", res.StarPercent)
+	if res.StarPercent != 33.3 {
+		t.Errorf("Expected 33.3%% star, got %v%%", res.StarPercent)
 	}
 }
 
@@ -95,22 +95,22 @@ func TestCalculateWinConditions(t *testing.T) {
 
 	wc := calculateWinConditions(matches, 75.0)
 	if wc.BaselineWinRate != 50 {
-		t.Errorf("Expected 50%% baseline winrate, got %d%%", wc.BaselineWinRate)
+		t.Errorf("Expected 50%% baseline winrate, got %v%%", wc.BaselineWinRate)
 	}
-	if wc.HighADR.WinRate != 100 {
-		t.Errorf("Expected 100%% high ADR winrate, got %d%%", wc.HighADR.WinRate)
+	if *wc.HighADR.WinRate != 100 {
+		t.Errorf("Expected 100%% high ADR winrate, got %v%%", *wc.HighADR.WinRate)
 	}
-	if wc.HighKD.WinRate != 100 {
-		t.Errorf("Expected 100%% high KD winrate, got %d%%", wc.HighKD.WinRate)
+	if *wc.HighKD.WinRate != 100 {
+		t.Errorf("Expected 100%% high KD winrate, got %v%%", *wc.HighKD.WinRate)
 	}
-	if wc.HighKills.WinRate != 100 {
-		t.Errorf("Expected 100%% high kills winrate, got %d%%", wc.HighKills.WinRate)
+	if *wc.HighKills.WinRate != 100 {
+		t.Errorf("Expected 100%% high kills winrate, got %v%%", *wc.HighKills.WinRate)
 	}
-	if wc.HighEntry.WinRate != 100 {
-		t.Errorf("Expected 100%% high entry winrate, got %d%%", wc.HighEntry.WinRate)
+	if *wc.HighEntry.WinRate != 100 {
+		t.Errorf("Expected 100%% high entry winrate, got %v%%", *wc.HighEntry.WinRate)
 	}
-	if wc.HighAssists.WinRate != 100 {
-		t.Errorf("Expected 100%% high assists winrate, got %d%%", wc.HighAssists.WinRate)
+	if *wc.HighAssists.WinRate != 100 {
+		t.Errorf("Expected 100%% high assists winrate, got %v%%", *wc.HighAssists.WinRate)
 	}
 }
 
@@ -144,5 +144,32 @@ func TestCalculatePlayActivity(t *testing.T) {
 	}
 	if len(act.DailyDistribution) != 7 {
 		t.Errorf("Expected 7 days, got %d", len(act.DailyDistribution))
+	}
+}
+
+func TestReportNormalization(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want float64
+		n    int
+	}{{"", 80, 1}, {"NaN", 80, 1}, {"0", 40, 2}} {
+		f := CalculateStatsFromHistory([]PlayerMatchStats{{ADR: "80", Result: "true"}, {ADR: tc.raw, I10: "0"}, {Result: "?"}}, 1500)
+		if f.AvgADR != tc.want || f.ADRCount != tc.n || f.MatchHistory[0].Result != "1" || f.MatchHistory[1].Result != "0" || f.MatchHistory[2].Result != "" || f.Analytics.WinConditions.BaselineWinRate != 50 {
+			t.Fatal(f)
+		}
+	}
+	s := simulateEloScenarios(1500, []PlayerMatchStats{{Result: "1"}, {Result: "1"}, {I10: "1"}, {Result: "0"}, {Result: "0"}}, 10)
+	if group := calculateWinConditions([]PlayerMatchStats{{Result: "0"}}, 0).HighKills; group.WinRate != nil || group.DiffFromBaseline != nil {
+		t.Fatal(group)
+	}
+	if s.FinalExpected != 1550 {
+		t.Fatal(s)
+	}
+}
+
+func TestAnalyticsSampleEdges(t *testing.T) {
+	bad := []PlayerMatchStats{{Kills: "30", Deaths: "0", ADR: "90"}, {Kills: "?", Deaths: "2", ADR: "75"}, {Kills: "5", Deaths: "4", ADR: "94"}}
+	if s := calculateStability(bad); s.SampleSize != 1 || s.Score != 0 || s.StatusText != "Недостатньо даних" {
+		t.Fatal(s)
 	}
 }

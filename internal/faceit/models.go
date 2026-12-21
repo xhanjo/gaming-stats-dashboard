@@ -4,7 +4,21 @@ import "time"
 
 const MaxHistorySize = 1000
 
+type ReportStatus struct {
+	Source           string    `json:"source"`
+	Requested        int       `json:"requested"`
+	Found            int       `json:"found"`
+	Processed        int       `json:"processed"`
+	Partial          bool      `json:"partial"`
+	StatsUnavailable bool      `json:"stats_unavailable"`
+	HistoryUpdated   time.Time `json:"history_updated"`
+}
+
 type PlayerProfile struct {
+	Archive     *RecentForm         `json:"archive_form,omitempty"`
+	Status      ReportStatus        `json:"report"`
+	Window      []string            `json:"-"`
+	Exhausted   bool                `json:"-"`
 	PlayerID    string              `json:"player_id"`
 	Nickname    string              `json:"nickname"`
 	Avatar      string              `json:"avatar"`
@@ -44,8 +58,12 @@ type MatchHistoryResponse struct {
 }
 
 type MatchHistoryItem struct {
-	MatchID   string `json:"match_id"`
-	StartedAt int64  `json:"started_at"`
+	Status          string `json:"status"`
+	FinishedAt      int64  `json:"finished_at"`
+	MatchType       string `json:"match_type"`
+	CompetitionType string `json:"competition_type"`
+	MatchID         string `json:"match_id"`
+	StartedAt       int64  `json:"started_at"`
 }
 
 type MatchStatsResponse struct {
@@ -67,32 +85,57 @@ type MatchPlayer struct {
 	PlayerStats PlayerMatchStats `json:"player_stats"`
 }
 
+type UtilityTotals struct {
+	Players int `json:"players"`
+	Damage  int `json:"damage"`
+	Throws  int `json:"throws"`
+	Hits    int `json:"hits"`
+	Flashes int `json:"flashes"`
+}
+
 type PlayerMatchStats struct {
-	MatchId     string `json:"Match Id"`
-	Kills       string `json:"Kills"`
-	Assists     string `json:"Assists"`
-	Deaths      string `json:"Deaths"`
-	ADR         string `json:"ADR"`
-	Headshots   string `json:"Headshots"`
-	HeadshotsPc string `json:"Headshots %"`
-	FirstKills  string `json:"First Kills"`
-	MVPs        string `json:"MVPs"`
-	PentaKills  string `json:"Penta Kills"`
-	QuadroKills string `json:"Quadro Kills"`
-	TripleKills string `json:"Triple Kills"`
-	SniperKills string `json:"Sniper Kills"`
-	KRRatio     string `json:"K/R Ratio"`
-	Result      string `json:"Result"`
-	I10         string `json:"i10"`
-	CreatedAt1  any    `json:"created_at"`
-	UpdatedAt1  any    `json:"updated_at"`
-	CreatedAt2  any    `json:"Created At"`
-	UpdatedAt2  any    `json:"Updated At"`
-	Map         string `json:"map"`
-	Score       string `json:"score"`
+
+	Mode          string          `json:"match_mode"`
+	Rounds        string          `json:"rounds"`
+	Entries       string          `json:"Entry Count"`
+	EntryWins     string          `json:"Entry Wins"`
+	OneCount      string          `json:"1v1Count"`
+	OneWins       string          `json:"1v1Wins"`
+	TwoCount      string          `json:"1v2Count"`
+	TwoWins       string          `json:"1v2Wins"`
+	DamageUtility string          `json:"Utility Damage"`
+	UtilityThrows string          `json:"Utility Count"`
+	UtilityHits   string          `json:"Utility Successes"`
+	FlashHits     string          `json:"Flash Successes"`
+	Peers         *UtilityTotals  `json:"peers,omitempty"`
+	MatchId       string          `json:"Match Id"`
+	Kills         string          `json:"Kills"`
+	Assists       string          `json:"Assists"`
+	Deaths        string          `json:"Deaths"`
+	ADR           string          `json:"ADR"`
+	Headshots     string          `json:"Headshots"`
+	HeadshotsPc   string          `json:"Headshots %"`
+	FirstKills    string          `json:"First Kills"`
+	MVPs          string          `json:"MVPs"`
+	PentaKills    string          `json:"Penta Kills"`
+	QuadroKills   string          `json:"Quadro Kills"`
+	TripleKills   string          `json:"Triple Kills"`
+	SniperKills   string          `json:"Sniper Kills"`
+	KRRatio       string          `json:"K/R Ratio"`
+	Result        string          `json:"Result"`
+	I10           string          `json:"i10"`
+	CreatedAt1    any             `json:"created_at"`
+	UpdatedAt1    any             `json:"updated_at"`
+	CreatedAt2    any             `json:"Created At"`
+	UpdatedAt2    any             `json:"Updated At"`
+	Map           string          `json:"map"`
+	Score         string          `json:"score"`
 }
 
 type RecentForm struct {
+	Latest           MatchHistoryItem    `json:"-"`
+	ADRCount         int                 `json:"adr_count"`
+	Found            int                 `json:"-"`
 	MatchesAnalyzed  int                 `json:"matches_analyzed"`
 	AvgKills         float64             `json:"avg_kills"`
 	AvgADR           float64             `json:"avg_adr"`
@@ -101,7 +144,6 @@ type RecentForm struct {
 	TotalEntryKills  int                 `json:"total_entry_kills"`
 	TotalSniperKills int                 `json:"total_sniper_kills"`
 	PlaystyleRole    string              `json:"playstyle_role"`
-	PredictedElo     int                 `json:"predicted_elo"`
 	EloTrend         float64             `json:"elo_trend"`
 	Analytics        *AnalyticsReport    `json:"analytics,omitempty"`
 	Activity         *PlayActivityReport `json:"activity,omitempty"`
