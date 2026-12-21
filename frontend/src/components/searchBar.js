@@ -2,32 +2,39 @@
  * Компонент пошуку та історії
  */
 
-import { $, show, hide, escapeHtml } from '../utils/dom.js';
+import { $, show, hide } from '../utils/dom.js';
 import { store } from '../state/store.js';
 import { fetchPlayerStats } from '../api/playerApi.js';
 import { getMatchTimestamp } from '../utils/dates.js';
 
-export function initSearchBar(onSearchSuccess) {
+// The demo endpoint expects the lowercase route for the empty profile.
+function profileName(data) {
+    return data.report?.source === 'demo' && data.nickname === 'Empty' ? 'empty' : data.nickname;
+}
+
+export function initSearchBar(onSearchSuccess, onLookupFailed) {
     const input = $('nicknameInput');
     const btn = $('searchBtn');
     const historyContainer = $('searchHistory');
 
+    let sequence = 0;
+    let pending;
     const handleSearch = async (nickname, limit = 30, isDeepScan = false) => {
         nickname = (nickname || input.value || '').trim();
         if (!nickname) return;
 
-        if (isDeepScan) {
-            store.setState({ isDeepScanLoading: true });
-        } else {
-            store.setState({ isLoading: true, errorMessage: null });
-        }
-
+        const id = ++sequence;
+        pending?.abort();
+        pending = new AbortController();
+        store.setState({ isLoading: !isDeepScan, isDeepScanLoading: isDeepScan, errorMessage: null });
         renderLoadingState();
 
         try {
-            const data = await fetchPlayerStats(nickname, limit);
-            store.addToHistory(data.nickname);
-            input.value = data.nickname;
+            const data = await fetchPlayerStats(nickname, limit, pending.signal);
+            if (id !== sequence) return;
+            const searchName = profileName(data);
+            store.addToHistory(searchName);
+            input.value = searchName;
             
             const history = (data.recent_form?.match_history || []).slice();
             history.sort((a, b) => getMatchTimestamp(b) - getMatchTimestamp(a));
@@ -35,22 +42,29 @@ export function initSearchBar(onSearchSuccess) {
             store.setState({
                 player: data,
                 matchHistory: history,
-                rawMatchHistory: history,
+                displayedMatchesCount: 0,
                 errorMessage: null,
                 isLoading: false,
                 isDeepScanLoading: false
             });
 
             if (onSearchSuccess) {
-                onSearchSuccess(data, isDeepScan);
+                onSearchSuccess(data, isDeepScan, history, searchName);
             }
         } catch (err) {
+            if (id !== sequence) return;
+            if (!isDeepScan) {
+                store.setState({ player: null, matchHistory: [], displayedMatchesCount: 0 });
+                hide('appFooter');
+                onLookupFailed?.();
+            }
             store.setState({
                 errorMessage: err.message,
                 isLoading: false,
                 isDeepScanLoading: false
             });
         } finally {
+            if (id !== sequence) return;
             renderLoadingState();
             renderSearchHistory();
         }
@@ -61,16 +75,25 @@ export function initSearchBar(onSearchSuccess) {
         handleSearch();
     });
 
-    input.addEventListener('keypress', (e) => {
+    input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
             handleSearch();
         }
     });
 
+    $('cancelScan')?.addEventListener('click', cancelSearch);
+
     // Delegated click for search history tags
     if (historyContainer) {
         historyContainer.addEventListener('click', (e) => {
+            const remove = e.target.closest('.remove-history');
+            if (remove) {
+                store.removeFromHistory(remove.dataset.name);
+                renderSearchHistory();
+                input.focus();
+                return;
+            }
             const tag = e.target.closest('.history-tag');
             if (tag) {
                 const name = tag.dataset.name;
@@ -89,14 +112,22 @@ export function initSearchBar(onSearchSuccess) {
             e.preventDefault();
             const state = store.getState();
             if (state.player && state.player.nickname) {
-                handleSearch(state.player.nickname, 200, true);
+                handleSearch(profileName(state.player), 200, true);
             }
         });
     }
 
     renderSearchHistory();
 
-    return { handleSearch };
+    function cancelSearch() {
+        sequence++;
+        pending?.abort();
+        pending = null;
+        store.setState({ isLoading: false, isDeepScanLoading: false, errorMessage: null });
+        renderLoadingState();
+    }
+
+    return { handleSearch, cancelSearch };
 }
 
 function renderLoadingState() {
@@ -115,6 +146,7 @@ function renderLoadingState() {
         show(spinner);
         show(mainLoader);
         hide(card);
+        hide('appFooter');
         input.disabled = true;
     } else {
         btn.disabled = false;
@@ -123,16 +155,9 @@ function renderLoadingState() {
         input.disabled = false;
     }
 
-    if (deepScanBtn) {
-        if (isDeepScanLoading) {
-            deepScanBtn.disabled = true;
-            deepScanBtn.innerHTML = `<div class="w-3 h-3 border-2 border-indigo-400/30 border-t-indigo-400 rounded-full animate-spin"></div> Скануємо...`;
-        } else {
-            deepScanBtn.disabled = false;
-            deepScanBtn.innerHTML = `<svg class="w-3.5 h-3.5 group-hover:animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"></path></svg> Глибокий аналіз (200 матчів)`;
-        }
-    }
+    if (deepScanBtn) deepScanBtn.disabled = isDeepScanLoading;
 
+    if (isDeepScanLoading) show('scanStatus'); else hide('scanStatus');
     if (errorMessage) {
         errorEl.textContent = errorMessage;
         show(errorEl);
@@ -153,7 +178,17 @@ export function renderSearchHistory() {
         btn.type = 'button';
         btn.dataset.name = name;
         btn.textContent = name;
-        btn.className = 'history-tag text-xs font-bold text-gray-500 border border-gray-800 px-3 py-1 rounded-full transition-all cursor-pointer hover:bg-faceit/20 hover:border-faceit';
-        container.appendChild(btn);
+        btn.className = 'history-tag font-bold';
+        const chip = document.createElement('span');
+        chip.className = 'history-chip';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'remove-history';
+        remove.textContent = '×';
+        remove.dataset.name = name;
+        remove.ariaLabel = remove.title = 'Видалити з історії — ' + name;
+        chip.appendChild(btn);
+        chip.appendChild(remove);
+        container.appendChild(chip);
     });
 }

@@ -7,8 +7,8 @@ import { store } from '../state/store.js';
 
 const TABS = ['tab-summary', 'tab-matches', 'tab-maps', 'tab-activity', 'tab-analytics'];
 
-export function initTabs() {
-    const tabsContainer = document.querySelector('.overflow-x-auto');
+export function initTabs(onHome) {
+    const tabsContainer = $('profileTabs');
     if (!tabsContainer) return;
 
     tabsContainer.addEventListener('click', (e) => {
@@ -21,21 +21,47 @@ export function initTabs() {
         }
     });
 
-    const logo = document.querySelector('.cursor-pointer.group');
+    for (const id of TABS) {
+        const btn = $('btn-' + id);
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-controls', id);
+        $(id).setAttribute('role', 'tabpanel');
+        $(id).setAttribute('aria-labelledby', btn.id);
+        $(id).tabIndex = 0;
+    }
+    tabsContainer.addEventListener('keydown', event => {
+        const i = TABS.indexOf(event.target.getAttribute('aria-controls'));
+        if (i < 0) return;
+        const n = TABS.length;
+        const next = { ArrowRight: (i+1)%n, ArrowLeft: (i+n-1)%n, Home: 0, End: n-1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        switchTab(TABS[next]);
+        $('btn-' + TABS[next]).focus();
+    });
+
+    const logo = $('homeLogo');
     if (logo) {
+        logo.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                logo.click();
+            }
+        });
         logo.addEventListener('click', () => {
+            onHome();
             goHome();
         });
     }
 }
 
 export function switchTab(tabId) {
-    store.setState({ activeTab: tabId });
-
     TABS.forEach(t => {
         const el = $(t);
         const btn = $(`btn-${t}`);
 
+        btn.setAttribute('aria-selected', String(t === tabId));
+        btn.tabIndex = t === tabId ? 0 : -1;
         if (t === tabId) {
             show(el);
             if (btn) {
@@ -59,5 +85,5 @@ export function goHome() {
     hide('errorMessage');
     $('nicknameInput').value = '';
     switchTab('tab-summary');
-    store.setState({ player: null, matchHistory: [] });
+    store.setState({ player: null, matchHistory: [], displayedMatchesCount: 0 });
 }

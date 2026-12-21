@@ -72,7 +72,7 @@
     <div class="max-w-5xl mx-auto w-full flex flex-col flex-grow">
       <div class="flex-grow pb-12">
         <div class="mb-10 flex flex-col md:flex-row justify-between items-center gap-6">
-          <div class="cursor-pointer group">
+          <div id="homeLogo" role="button" tabindex="0" aria-label="На головну" class="cursor-pointer group">
             <h1 class="text-4xl font-extrabold text-white tracking-tight group-hover:text-gray-300 transition-colors">
               CS2
               <span class="text-faceit">Analytics</span>
@@ -80,7 +80,7 @@
             <p class="text-gray-500 text-sm mt-1">Платформа ігрової статистики</p>
           </div>
 
-          <div class="w-full md:w-auto">
+          <div class="w-full md:w-auto md:max-w-md">
             <div class="flex shadow-lg rounded-lg overflow-hidden border border-gray-800 bg-card">
               <label for="nicknameInput" class="sr-only">Нікнейм на Faceit</label>
               <input type="text" id="nicknameInput" aria-label="Нікнейм на Faceit" placeholder="Нікнейм на Faceit..." class="w-full md:w-72 bg-transparent text-white px-4 py-3 outline-none focus:bg-gray-800 transition-colors" />
@@ -93,16 +93,16 @@
           </div>
         </div>
 
-        <div id="errorMessage" class="hidden bg-red-900/50 border border-red-500 text-red-200 px-4 py-3 rounded-lg mb-6 text-center font-medium"></div>
+        <div id="errorMessage" role="alert" class="hidden bg-red-900/50 border border-red-500 text-red-200 px-4 py-3 rounded-lg mb-6 text-center font-medium"></div>
 
-        <div id="mainLoader" class="hidden flex flex-col items-center justify-center py-20">
+        <div id="mainLoader" role="status" class="hidden flex flex-col items-center justify-center py-20">
           <div class="loader w-12 h-12 border-4 border-gray-700 rounded-full mb-4"></div>
           <p class="text-gray-400 font-medium animate-pulse">Аналізуємо матчі та будуємо графіки...</p>
         </div>
 
         <div id="playerCard" class="hidden">
           <div class="bg-card border border-gray-800 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row justify-between items-center gap-6">
-            <div class="flex items-center gap-5">
+            <div class="flex items-center gap-3 sm:gap-5 min-w-0 max-w-full">
               <img
                 id="playerAvatar"
                 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"
@@ -115,12 +115,15 @@
                 </svg>
               </div>
 
-              <div class="flex flex-col">
+              <div class="flex flex-col min-w-0">
                 <div class="flex items-center gap-3 mb-2">
                   <h2 id="playerName" class="text-3xl font-bold text-white tracking-wide">-</h2>
                   <img id="playerFlag" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="Прапор країни" class="w-6 h-4 rounded-sm hidden shadow-sm cursor-help" />
                 </div>
-                <div class="flex gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button id="copyProfile" class="icon-action" aria-label="Копіювати посилання на профіль" title="Копіювати посилання">
+                    <svg aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+                  </button>
                   <a id="linkFaceit" href="#" target="_blank" class="w-8 h-8 hover:scale-110 transition-transform">
                     <img src="assets/faceit.svg" alt="FACEIT профіль" class="w-full h-full object-contain" />
                   </a>
@@ -128,10 +131,13 @@
                     <img src="assets/steam.svg" alt="Steam профіль" class="w-full h-full object-contain" />
                   </a>
                 </div>
+                <div id="updatedAt" class="mt-2 text-xs text-gray-400"></div>
+                <div id="copyStatus" role="status" class="text-xs text-green-400"></div>
+                <input id="shareUrl" class="hidden w-full bg-gray-800 text-sm p-1" readonly aria-label="Посилання для копіювання">
               </div>
             </div>
 
-            <div class="flex gap-8 items-center">
+            <div class="flex gap-6 items-center shrink-0 md:ml-auto">
               <div class="text-center">
                 <span class="text-xs text-gray-500 font-semibold uppercase tracking-widest">Elo</span>
                 <div id="playerElo" class="text-2xl md:text-3xl font-bold text-white tracking-tight">-</div>
@@ -145,10 +151,22 @@
                 <span id="playerLevelFallback" class="text-xl font-bold text-gray-500">-</span>
               </div>
             </div>
+            <button id="deepScanBtn" type="button" title="Завантажити й проаналізувати до 200 останніх матчів">
+              <svg class="scan-ready" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20V12M10 20V5M16 20V9M22 20V2"/>
+              </svg>
+              <span class="scan-ready">Аналіз до 200 матчів</span>
+              <span class="scan-busy animate-spin rounded-full w-4 h-4 border-2 border-gray-600 border-t-faceit" aria-hidden="true"></span>
+              <span class="scan-busy">Аналізуємо матчі…</span>
+            </button>
+          </div>
+          <div id="scanStatus" class="hidden my-3 text-sm text-gray-300" role="status">
+            Оновлюємо статистику. Поточний звіт залишається доступним.
+            <button id="cancelScan" class="text-orange-400 font-bold underline">Скасувати</button>
           </div>
 
-          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-end border-b border-gray-800 px-2 mt-6 gap-4 pb-0">
-            <div class="flex gap-6 overflow-x-auto scrollbar-hide w-full sm:w-auto">
+          <div class="border-b border-gray-800 px-2 mt-6">
+            <div id="profileTabs" role="tablist" aria-label="Статистика гравця" class="flex flex-wrap gap-x-4 sm:gap-x-6 w-full lg:w-auto">
               <button id="btn-tab-summary" class="tab-btn pb-3 text-sm font-bold text-faceit border-b-2 border-faceit transition-all">Огляд</button>
               <button id="btn-tab-matches" class="tab-btn pb-3 text-sm font-bold text-gray-400 border-b-2 border-transparent hover:text-gray-200 transition-all">Історія матчів</button>
               <button id="btn-tab-maps" class="tab-btn pb-3 text-sm font-bold text-gray-400 border-b-2 border-transparent hover:text-gray-200 transition-all">Мапи</button>
@@ -156,20 +174,15 @@
               <button id="btn-tab-analytics" class="tab-btn pb-3 text-sm font-bold text-gray-400 border-b-2 border-transparent hover:text-gray-200 transition-all">Аналітика</button>
             </div>
 
-            <button id="deepScanBtn" class="flex items-center gap-2 text-xs font-bold text-indigo-400 bg-indigo-500/10 border border-indigo-500/30 px-3 py-1.5 rounded-lg hover:bg-indigo-500/20 transition-colors mb-2 sm:mb-2 group">
-              <svg class="w-3.5 h-3.5 group-hover:animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"></path>
-              </svg>
-              Глибокий аналіз (200 матчів)
-            </button>
           </div>
+          <p role="status" id="reportStatus" class="hidden mt-3 text-sm text-gray-300"></p>
           <div id="tab-summary" class="space-y-6 mt-6">
             <div class="bg-card border border-gray-800 rounded-2xl p-6 shadow-xl">
               <h3 class="text-gray-400 text-sm font-bold mb-4 uppercase tracking-wider flex items-center gap-2">
                 <svg class="w-4 h-4 text-faceit" fill="currentColor" viewBox="0 0 24 24">
                   <path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z" />
                 </svg>
-                Остання активність (K/D Тренд)
+                Динаміка K/D
               </h3>
               <div class="h-28 w-full mb-3">
                 <canvas id="trendChart"></canvas>

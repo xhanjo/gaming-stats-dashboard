@@ -1,14 +1,10 @@
-/**
- * Централізоване реактивне сховище стану (Single Source of Truth)
- */
+// Shared UI state. Components render explicitly after each action.
 
 class Store {
     constructor() {
         this.state = {
             player: null,
             matchHistory: [],
-            rawMatchHistory: [],
-            activeTab: 'tab-summary',
             currentMetric: 'kd',
             displayedMatchesCount: 0,
             isLoading: false,
@@ -16,7 +12,6 @@ class Store {
             searchHistory: this.loadHistory(),
             errorMessage: null,
         };
-        this.listeners = [];
     }
 
     getState() {
@@ -25,25 +20,14 @@ class Store {
 
     setState(partialState) {
         this.state = { ...this.state, ...partialState };
-        this.notify();
-    }
-
-    subscribe(listener) {
-        this.listeners.push(listener);
-        return () => {
-            this.listeners = this.listeners.filter(l => l !== listener);
-        };
-    }
-
-    notify() {
-        for (const listener of this.listeners) {
-            listener(this.state);
-        }
     }
 
     loadHistory() {
         try {
-            return JSON.parse(localStorage.getItem('cs2_search_history')) || [];
+            const saved = JSON.parse(localStorage.getItem('cs2_search_history'));
+            return Array.isArray(saved)
+                ? saved.filter(name => typeof name === 'string' && name.trim()).slice(0, 5)
+                : [];
         } catch {
             return [];
         }
@@ -55,7 +39,15 @@ class Store {
         history.unshift(nickname);
         if (history.length > 5) history = history.slice(0, 5);
 
-        localStorage.setItem('cs2_search_history', JSON.stringify(history));
+        this.saveHistory(history);
+    }
+
+    removeFromHistory(name) {
+        this.saveHistory(this.state.searchHistory.filter(item => item !== name));
+    }
+
+    saveHistory(history) {
+        try { localStorage.setItem('cs2_search_history', JSON.stringify(history)); } catch { /* Session only */ }
         this.setState({ searchHistory: history });
     }
 }
