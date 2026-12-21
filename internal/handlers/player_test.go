@@ -13,11 +13,17 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/xhanjo/gaming-stats-dashboard/internal/faceit"
+	"github.com/xhanjo/gaming-stats-dashboard/internal/storage"
 )
 
 type MockDB struct {
 	GetPlayerFunc  func(ctx context.Context, nickname string) (*faceit.PlayerProfile, error)
 	SavePlayerFunc func(ctx context.Context, profile *faceit.PlayerProfile) error
+}
+
+func (*MockDB) SaveObservation(context.Context, string, faceit.EloObservation) error { return nil }
+func (*MockDB) AttachObservations(context.Context, string, []faceit.PlayerMatchStats) error {
+	return nil
 }
 
 func (m *MockDB) GetPlayer(ctx context.Context, nickname string) (*faceit.PlayerProfile, error) {
@@ -26,14 +32,14 @@ func (m *MockDB) GetPlayer(ctx context.Context, nickname string) (*faceit.Player
 	}
 	if nickname == "cached_user" {
 		return &faceit.PlayerProfile{
-			Nickname: "cached_user",
+			LastUpdated: time.Now(), Window: []string{"mock_match_123"}, Exhausted: true, Nickname: "cached_user",
 			PlayerID: "12345",
 			Games: map[string]faceit.GameInfo{
 				"cs2": {FaceitElo: 2500, SkillLevel: 10},
 			},
 			Recent: &faceit.RecentForm{
 				MatchHistory: []faceit.PlayerMatchStats{
-					{MatchId: "mock_match_123", Kills: "20", Deaths: "10"},
+					{Peers: &faceit.UtilityTotals{}, MatchId: "mock_match_123", Kills: "20", Deaths: "10"},
 				},
 			},
 		}, nil
@@ -68,7 +74,7 @@ func (m *MockFaceitService) GetCS2Stats(ctx context.Context, playerID string) (*
 	return nil, nil
 }
 
-func (m *MockFaceitService) CalculateRecentForm(ctx context.Context, playerID string, limit, currentElo int) (*faceit.RecentForm, error) {
+func (m *MockFaceitService) CalculateRecentForm(ctx context.Context, playerID string, limit, currentElo int, archive ...faceit.PlayerMatchStats) (*faceit.RecentForm, error) {
 	if m.CalculateRecentFormFunc != nil {
 		return m.CalculateRecentFormFunc(ctx, playerID, limit, currentElo)
 	}
@@ -304,7 +310,7 @@ func TestGetPlayerStats_ValidationErrors(t *testing.T) {
 func TestGetPlayerStats_StaleCache_MergesMatchesWithoutDowngrade(t *testing.T) {
 	// Симуляція: у БД вже збережено 50 матчів, але кеш старіший за 1 годину.
 	// Користувач відкриває застосунок (limit=30).
-	// Сервіс не повинен скидати 50 матчів до 30! Він має об'єднати їх і повернути повний набір!
+	// Архів містить 52 матчі, звіт лише 30.
 	var dbHistory []faceit.PlayerMatchStats
 	for i := 1; i <= 50; i++ {
 		dbHistory = append(dbHistory, faceit.PlayerMatchStats{
@@ -337,7 +343,7 @@ func TestGetPlayerStats_StaleCache_MergesMatchesWithoutDowngrade(t *testing.T) {
 		},
 	}
 
-	// Faceit API повертає 5 нових матчів + 5 з тих, що вже були
+	// Два нові матчі та 28 з архіву
 	var apiHistory []faceit.PlayerMatchStats
 	apiHistory = append(apiHistory,
 		faceit.PlayerMatchStats{MatchId: "new_match_1", Kills: "25", Deaths: "10", ADR: "95", HeadshotsPc: "60", KRRatio: "1.2"},
@@ -345,6 +351,7 @@ func TestGetPlayerStats_StaleCache_MergesMatchesWithoutDowngrade(t *testing.T) {
 		faceit.PlayerMatchStats{MatchId: "old_match_1", Kills: "20", Deaths: "15", ADR: "80", HeadshotsPc: "50", KRRatio: "1.0"}, // існуючий
 	)
 
+	apiHistory = append(apiHistory, dbHistory[2:29]...)
 	mockFaceit := &MockFaceitService{
 		GetPlayerProfileFunc: func(ctx context.Context, nickname string) (*faceit.PlayerProfile, error) {
 			return &faceit.PlayerProfile{
@@ -382,7 +389,7 @@ func TestGetPlayerStats_StaleCache_MergesMatchesWithoutDowngrade(t *testing.T) {
 	}
 
 	// 50 старих + 2 нових = 52 матчі (old_match_1 здедупліковано)
-	expectedTotal := 52
+	expectedTotal := 30
 	if response.Recent == nil || len(response.Recent.MatchHistory) != expectedTotal {
 		t.Fatalf("Expected %d matches in response history, got %d", expectedTotal, len(response.Recent.MatchHistory))
 	}
@@ -391,8 +398,11 @@ func TestGetPlayerStats_StaleCache_MergesMatchesWithoutDowngrade(t *testing.T) {
 		t.Errorf("Expected MatchesAnalyzed = %d, got %d", expectedTotal, response.Recent.MatchesAnalyzed)
 	}
 
-	if savedProfileMatches != expectedTotal {
-		t.Errorf("Expected SavePlayer to be called with %d matches, got %d", expectedTotal, savedProfileMatches)
+	if savedProfileMatches != 52 {
+		t.Errorf("Expected SavePlayer to be called with %d matches, got %d", 52, savedProfileMatches)
+	}
+	if response.Archive == nil || response.Archive.MatchesAnalyzed != 52 || response.Archive.Analytics.Stability.SampleSize != 52 {
+		t.Fatal("activity and analytics need the merged archive")
 	}
 }
 
@@ -443,5 +453,92 @@ func TestGetPlayerStats_StaleCache_FallbackOnFaceitError(t *testing.T) {
 
 	if response.Nickname != "fallback_user" {
 		t.Errorf("Expected fallback profile 'fallback_user', got %s", response.Nickname)
+	}
+}
+
+func TestWindowAndOutages(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.New(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = db.InitTable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	var outage error
+	mode := "ok"
+	svc := &MockFaceitService{
+		GetPlayerProfileFunc: func(_ context.Context, n string) (*faceit.PlayerProfile, error) {
+			calls++
+			return &faceit.PlayerProfile{Nickname: n, PlayerID: n, Games: map[string]faceit.GameInfo{"cs2": {FaceitElo: 1500}}}, outage
+		},
+		GetCS2StatsFunc: func(context.Context, string) (*faceit.CS2Stats, error) { return &faceit.CS2Stats{}, nil },
+		CalculateRecentFormFunc: func(_ context.Context, id string, n, elo int) (*faceit.RecentForm, error) {
+			if id == "short" {
+				n = min(n, 7)
+			}
+			f := &faceit.RecentForm{Found: n}
+			if mode == "down" {
+				return nil, errors.New("timeout")
+			}
+			if mode == "partial" {
+				n -= 3
+			}
+			for i := range n {
+				f.MatchHistory = append(f.MatchHistory, faceit.PlayerMatchStats{Peers: &faceit.UtilityTotals{}, MatchId: fmt.Sprint(i), CreatedAt1: 1700000000 - i, Result: "1"})
+			}
+			return f, nil
+		}}
+	r := chi.NewRouter()
+	r.Get("/api/player/{nickname}", GetPlayerStats(db, svc))
+	check := func(name string, n, want, expectedCalls, code int) faceit.ReportStatus {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, httptest.NewRequest("GET", fmt.Sprintf("/api/player/%s?limit=%d", name, n), nil))
+		if rr.Code != code || calls != expectedCalls {
+			t.Fatalf("%s/%d: code %d calls %d", name, n, rr.Code, calls)
+		}
+		var p faceit.PlayerProfile
+		if code == 200 {
+			if err := json.Unmarshal(rr.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.Recent == nil || p.Recent.MatchesAnalyzed != want || len(p.Recent.MatchHistory) != want {
+				t.Fatalf("%s/%d: %+v", name, n, p.Status)
+			}
+			if name == "long" && expectedCalls >= 3 && n == 30 {
+				if p.Archive == nil || p.Archive.Activity.TotalMatches != 200 || len(p.Archive.Analytics.HistoryElo) != 200 {
+					t.Fatal("cached search lost archived matches")
+				}
+			}
+		}
+		return p.Status
+	}
+	check("long", 1, 1, 1, 200)
+	check("long", 30, 30, 2, 200)
+	check("long", 200, 200, 3, 200)
+	check("long", 30, 30, 3, 200)
+	check("long", 200, 200, 3, 200)
+	check("short", 30, 7, 4, 200)
+	check("short", 200, 7, 4, 200)
+	check("test", 1, 1, 5, 200)
+	before, _ := db.GetPlayer(ctx, "test")
+	mode = "partial"
+	s := check("test", 30, 27, 6, 200)
+	if !s.Partial || s.Processed != 27 || s.Found != 30 {
+		t.Fatal(s)
+	}
+	mode = "down"
+	s = check("test", 30, 1, 7, 200)
+	if s.Source != "fallback" || !s.HistoryUpdated.Equal(before.LastUpdated) {
+		t.Fatal(s)
+	}
+	outage = faceit.ErrNotFound
+	check("test", 30, 0, 8, 404)
+	outage = errors.New("429")
+	if check("test", 30, 1, 9, 200).Source != "fallback" {
+		t.Fatal("missing fallback")
 	}
 }
