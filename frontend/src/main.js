@@ -2,6 +2,7 @@
  * Головна точка входу додатку (Bootstrap & Event wiring)
  */
 
+import { initAccessibility } from './components/accessibility.js';
 import { initSearchBar } from './components/searchBar.js';
 import { initTabs, switchTab } from './components/tabs.js';
 import { renderPlayerHeader } from './components/playerHeader.js';
@@ -30,6 +31,7 @@ function onSearchSuccess(data, isDeepScan) {
 
 // Ініціалізація компонентів при старті
 document.addEventListener('DOMContentLoaded', () => {
+    initAccessibility();
     initTabs();
     initSummaryTab();
     initMatchesTab();

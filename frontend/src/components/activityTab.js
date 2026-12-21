@@ -4,7 +4,7 @@
  */
 
 import { $, setText } from '../utils/dom.js';
-import * as Charts from '../charts/chartManager.js';
+import * as Charts from '../charts/activityCharts.js';
 
 let scrollListenersAttached = false;
 let tabObserver = null;

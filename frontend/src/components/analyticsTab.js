@@ -4,7 +4,7 @@
  */
 
 import { $, escapeHtml } from '../utils/dom.js';
-import * as Charts from '../charts/chartManager.js';
+import * as Charts from '../charts/analyticsCharts.js';
 
 export function renderAnalyticsTab(data) {
     const historyForm = data.archive_form ?? data.recent_form;

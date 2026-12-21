@@ -1,7 +1,7 @@
 import { $, escapeHtml, setText } from '../utils/dom.js';
 import { store } from '../state/store.js';
 import { count, kdColor, matchResult, mapInfo, metrics, percentage, summarizeMetric } from '../utils/stats.js';
-import * as Charts from '../charts/chartManager.js';
+import * as Charts from '../charts/summaryCharts.js';
 
 const metricKeys = Object.keys(metrics);
 const summaryWindow = matches => matches.slice(0, 30).reverse();
