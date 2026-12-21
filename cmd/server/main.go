@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,17 +24,23 @@ import (
 )
 
 func main() {
+	demo := flag.Bool("demo", false, "Локальна демонстрація без FACEIT")
+	flag.Parse()
 	err := godotenv.Load()
 	if err != nil {
 		log.Println("WARN: файл .env не знайдено, використовуються системні змінні...")
 	}
 
 	apiKey := os.Getenv("FACEIT_API_KEY")
-	if apiKey == "" {
+	if !*demo && apiKey == "" {
 		log.Fatal("Критична помилка: FACEIT_API_KEY не знайдено!")
 	}
 
-	db, err := storage.New("stats.db")
+	path := "stats.db"
+	if *demo {
+		path = ":memory:"
+	}
+	db, err := storage.New(path)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -47,30 +57,19 @@ func main() {
 		port = ":" + port
 	}
 
-	r := chi.NewRouter()
-
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Accept, Authorization, Content-Type, X-CSRF-Token")
-			if req.Method == "OPTIONS" {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			next.ServeHTTP(w, req)
-		})
-	})
-
-	r.Use(middleware.Logger)
-	r.Use(middleware.Recoverer)
-
-	faceitClient := faceit.NewClient(apiKey)
-	r.Get("/api/player/{nickname}", handlers.GetPlayerStats(db, faceitClient))
-
-	fs := http.FileServer(http.Dir("./frontend"))
-	r.Handle("/*", http.StripPrefix("/", fs))
-
+	if *demo {
+		port = "127.0.0.1" + port
+	}
+	client := faceit.NewClient(apiKey)
+	r := newRouter(db, client, *demo)
+	trackCtx, stopTracking := context.WithCancel(context.Background())
+	tracked := make(chan struct{})
+	go func() {
+		defer close(tracked)
+		if name := strings.TrimSpace(os.Getenv("FACEIT_TRACK_PLAYER")); !*demo && name != "" {
+			handlers.TrackElo(trackCtx, client, db, name)
+		}
+	}()
 	srv := &http.Server{
 		Addr:              port,
 		Handler:           r,
@@ -84,13 +83,15 @@ func main() {
 	signal.Notify(stopChan, os.Interrupt, syscall.SIGTERM)
 
 	go func() {
-		log.Printf("INFO: API Сервер успішно запущено! Порт %s", port)
+		log.Printf("INFO: Відкрийте http://127.0.0.1%s/ у браузері", strings.TrimPrefix(port, "127.0.0.1"))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("Критична помилка сервера: %v", err)
 		}
 	}()
 
 	<-stopChan
+	stopTracking()
+	<-tracked
 	log.Println("\nОтримано сигнал зупинки (Ctrl+C). Починаємо Graceful Shutdown...")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -110,4 +111,57 @@ func main() {
 	}
 
 	log.Println("Програму успішно завершено.")
+}
+
+func newRouter(db handlers.Database, client *faceit.Client, demo bool) http.Handler {
+	r := chi.NewRouter()
+	r.Use(localFrontend)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	if demo {
+		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.RawQuery == "" {
+				http.Redirect(w, r, "/?player=Demo", http.StatusFound)
+				return
+			}
+			http.ServeFile(w, r, "frontend/index.html")
+		})
+		r.Get("/api/player/{nickname}", demoReport)
+	} else {
+		r.Get("/api/player/{nickname}", handlers.GetPlayerStats(db, client))
+	}
+	fs := http.FileServer(http.Dir("./frontend"))
+	r.Handle("/*", http.StripPrefix("/", fs))
+	return r
+}
+
+func demoReport(w http.ResponseWriter, r *http.Request) {
+	n := 30
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > 200 {
+			http.Error(w, "invalid limit", 400)
+			return
+		}
+		n = v
+	}
+	if chi.URLParam(r, "nickname") == "empty" {
+		n = 0
+	}
+	handlers.WriteDemo(w, n)
+}
+
+// Live Server may serve the UI on another loopback port during development.
+func localFrontend(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Dashboard-API", "1")
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/player/") {
+			w.Header().Add("Vary", "Origin")
+			origin := r.Header.Get("Origin")
+			if u, err := url.Parse(origin); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil && u.Path == "" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1") {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
