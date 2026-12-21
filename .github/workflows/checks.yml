@@ -1,0 +1,24 @@
+name: Dashboard checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - run: npm ci --ignore-scripts
+      - run: find frontend/src -name '*.js' -print0 | xargs -0 -n1 node --check
+      - run: npm test
+      - run: npm run css && git diff --exit-code frontend/vendor/style.css
+      - run: npx playwright install --with-deps chromium
+      - run: go build -o demo-test ./cmd/server && npm run browser
