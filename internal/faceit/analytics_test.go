@@ -185,6 +185,9 @@ func TestAnalyticsSampleEdges(t *testing.T) {
 	}
 	f := CalculateStatsFromHistory(ms, 3003)
 	a := f.Analytics
+	if a.Playstyle.Role != "Support" || a.Playstyle.Secondary != "Anchor" || a.Playstyle.StyleMatches != 200 || a.Playstyle.Rounds != 4000 || a.Playstyle.Scores[0].Score != 100 {
+		t.Fatal(a.Playstyle)
+	}
 	if a.WinConditions.BaselineWinRate != 57.5 || a.WinConditions.HighADR.TotalMatches != 100 || a.WinConditions.HighADR.ThresholdVal != "81.9" {
 		t.Fatal(a.WinConditions)
 	}
@@ -193,6 +196,15 @@ func TestAnalyticsSampleEdges(t *testing.T) {
 	}
 	if e := a.PremiumEloScenarios; e.Step != 30 || e.FinalExpected != 3063 || e.FinalPessimistic != 2943 || e.FinalOptimistic != 3183 {
 		t.Fatal(e)
+	}
+	for i := range ms {
+		ms[i].SniperKills = "3"
+	}
+	if role := CalculateStatsFromHistory(ms, 3003).PlaystyleRole; role != "Sniper" {
+		t.Fatal(role)
+	}
+	if role := CalculateStatsFromHistory(ms[:19], 3003).PlaystyleRole; role != "Недостатньо даних" {
+		t.Fatal(role)
 	}
 }
 

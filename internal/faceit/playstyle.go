@@ -92,7 +92,7 @@ func DeterminePlaystyle(avgKills, avgSniper, avgEntry, avgAssists, avgADR, avgHS
 	maxScore := 0.0
 
 	for role, score := range scores {
-		if score > maxScore {
+		if score > maxScore || (score == maxScore && role < bestRole) {
 			maxScore = score
 			bestRole = role
 		}

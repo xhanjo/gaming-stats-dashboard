@@ -170,6 +170,7 @@ func CalculateAnalytics(matches []PlayerMatchStats, currentElo int, role string,
 	}
 
 	style := calculatePlaystyle(role, avgSniper, avgEntry, avgAssists, avgADR, avgHS, avgMulti)
+	enrichStyle(&style, matches)
 	standard := simulateEloScenarios(currentElo, matches, 10)
 	return &AnalyticsReport{
 		HistoryElo:          estimatedHistory(currentElo, knownResults(matches)),
