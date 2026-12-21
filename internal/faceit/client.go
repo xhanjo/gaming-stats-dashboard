@@ -32,6 +32,7 @@ type HTTPClient interface {
 
 // Client interacts with the official FACEIT Open API v4
 type Client struct {
+	slots         chan struct{}
 	apiKey        string
 	baseURL       string
 	httpClient    HTTPClient
@@ -66,7 +67,7 @@ func WithRetryBaseWait(wait time.Duration) Option {
 
 // NewClient initializes a new FACEIT API client
 func NewClient(apiKey string, opts ...Option) *Client {
-	c := &Client{
+	c := &Client{slots: make(chan struct{}, numWorkers),
 		apiKey:        apiKey,
 		baseURL:       defaultBaseURL,
 		httpClient:    &http.Client{Timeout: defaultHTTPTimeout},
@@ -80,6 +81,12 @@ func NewClient(apiKey string, opts ...Option) *Client {
 
 // doRequest performs an HTTP request with exponential backoff on 429 and 5xx errors
 func (c *Client) doRequest(ctx context.Context, targetURL string, result any) error {
+	select {
+	case c.slots <- struct{}{}:
+		defer func() { <-c.slots }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 		if err != nil {
@@ -149,6 +156,17 @@ func (c *Client) GetPlayerProfile(ctx context.Context, nickname string) (*Player
 	return &profile, nil
 }
 
+func (c *Client) ProfileByID(ctx context.Context, id string) (*PlayerProfile, error) {
+	var profile PlayerProfile
+	if err := c.doRequest(ctx, c.baseURL+"/players/"+url.PathEscape(id), &profile); err != nil {
+		return nil, err
+	}
+	if profile.PlayerID != id {
+		return nil, fmt.Errorf("unexpected FACEIT profile ID")
+	}
+	return &profile, nil
+}
+
 // GetCS2Stats fetches CS2 statistics for a player
 func (c *Client) GetCS2Stats(ctx context.Context, playerID string) (*CS2Stats, error) {
 	reqURL := fmt.Sprintf("%s/players/%s/stats/cs2", c.baseURL, url.PathEscape(playerID))
@@ -182,10 +200,7 @@ func (c *Client) GetPlayerMatchHistory(ctx context.Context, playerID string, lim
 
 		var historyResponse MatchHistoryResponse
 		if err := c.doRequest(ctx, reqURL, &historyResponse); err != nil {
-			if len(allItems) > 0 {
-				break
-			}
-			return nil, fmt.Errorf("match history: %w", err)
+			return allItems, fmt.Errorf("match history: %w", err)
 		}
 
 		allItems = append(allItems, historyResponse.Items...)
@@ -211,9 +226,21 @@ func (c *Client) GetMatchStatsForPlayer(ctx context.Context, matchID, targetPlay
 		return nil, fmt.Errorf("матч %s не містить раундів", matchID)
 	}
 
-	for _, team := range matchResp.Rounds[0].Teams {
+	round := matchResp.Rounds[0]
+	var peers UtilityTotals
+	for _, team := range round.Teams {
+		for _, p := range team.Players {
+			if p.PlayerID != targetPlayerID {
+				peers.add(p.PlayerStats)
+			}
+		}
+	}
+	for _, team := range round.Teams {
 		for _, player := range team.Players {
 			if player.PlayerID == targetPlayerID {
+				player.PlayerStats.Observation = nil
+				player.PlayerStats.Peers = &peers
+				player.PlayerStats.Rounds = round.RoundStats["Rounds"]
 				player.PlayerStats.Map = matchResp.Rounds[0].RoundStats["Map"]
 				player.PlayerStats.Score = matchResp.Rounds[0].RoundStats["Score"]
 				player.PlayerStats.MatchId = matchID

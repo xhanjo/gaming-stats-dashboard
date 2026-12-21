@@ -160,3 +160,18 @@ func TestClient_ContextCancellation(t *testing.T) {
 		t.Logf("got error on cancellation: %v", err)
 	}
 }
+
+func TestSecondPageFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("offset") == "100" {
+			http.Error(w, "down", 503)
+			return
+		}
+		json.NewEncoder(w).Encode(MatchHistoryResponse{Items: make([]MatchHistoryItem, 100)})
+	}))
+	defer srv.Close()
+	items, err := NewClient("test", WithBaseURL(srv.URL), WithRetryBaseWait(time.Millisecond)).GetPlayerMatchHistory(context.Background(), "id", 200)
+	if err == nil || len(items) != 100 {
+		t.Fatal(len(items), err)
+	}
+}
