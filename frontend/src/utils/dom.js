@@ -3,9 +3,8 @@
  */
 
 export function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = String(str ?? '');
-    return div.innerHTML;
+    return String(str ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
 export function $(id) {
@@ -20,4 +19,9 @@ export function show(el) {
 export function hide(el) {
     if (typeof el === 'string') el = $(el);
     if (el) el.classList.add('hidden');
+}
+
+export function setText(id, value) {
+    const el = $(id);
+    if (el) el.textContent = value;
 }
