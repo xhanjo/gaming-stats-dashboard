@@ -1,33 +1,36 @@
 /**
  * Вкладка "Активність" (Activity)
- * Використовує розраховані дані від Go Backend (data.recent_form.activity)
+ * Використовує весь доступний архів гравця.
  */
 
-import { $ } from '../utils/dom.js';
+import { $, setText } from '../utils/dom.js';
 import * as Charts from '../charts/chartManager.js';
 
-let activeMatchCounts = {};
 let scrollListenersAttached = false;
 let tabObserver = null;
 let resizeObserver = null;
 
 export function renderActivityTab(data) {
-    const recent = data.recent_form || {};
-    const activity = recent.activity;
-    if (!activity) return;
+    const activity = (data.archive_form ?? data.recent_form)?.activity;
+    for (const id of 'paMatches paDays paMonth paMonthMatches paHour paHourWinrate paAvgDaily paDailyTrend paAvgWeekly heatmapMonthsWrapper'.split(' ')) {
+        if ($(id)) $(id).textContent = '—';
+    }
+    if (!activity) {
+        $('heatmapMonthsWrapper').textContent = 'Немає даних';
+        return;
+    }
 
     // Header stats
-    const setTxt = (id, val) => { const el = $(id); if (el) el.textContent = val; };
-    setTxt('paMatches', activity.total_matches || 0);
-    setTxt('paDays', activity.unique_days_count || 0);
-    setTxt('paMonth', activity.most_active_month_name || activity.current_month_name || '-');
-    setTxt('paMonthMatches', activity.most_active_month_matches ?? activity.current_month_matches ?? 0);
-    setTxt('paHour', activity.most_active_hour_display || '-');
+    setText('paMatches', activity.total_matches || 0);
+    setText('paDays', activity.unique_days_count || 0);
+    setText('paMonth', activity.most_active_month_name || activity.current_month_name || '-');
+    setText('paMonthMatches', activity.most_active_month_matches ?? activity.current_month_matches ?? 0);
+    setText('paHour', activity.most_active_hour_display || '-');
 
     const winrateVal = activity.most_active_hour_winrate !== undefined ? activity.most_active_hour_winrate : 0;
-    setTxt('paHourWinrate', `${Number(winrateVal).toFixed(1)}%`);
+    setText('paHourWinrate', `${Number(winrateVal).toFixed(1)}%`);
 
-    setTxt('paAvgDaily', activity.avg_daily_matches || 0);
+    setText('paAvgDaily', activity.avg_daily_matches || 0);
 
     const trendEl = $('paDailyTrend');
     if (trendEl) {
@@ -44,7 +47,7 @@ export function renderActivityTab(data) {
     }
 
     const weeklyVal = activity.avg_weekly_matches !== undefined ? activity.avg_weekly_matches : 0;
-    setTxt('paAvgWeekly', String(Number(weeklyVal).toFixed(1)).replace('.', ','));
+    setText('paAvgWeekly', String(Number(weeklyVal).toFixed(1)).replace('.', ','));
 
     // Charts
     if (activity.hourly_distribution) {
@@ -55,12 +58,11 @@ export function renderActivityTab(data) {
     }
 
     // Heatmap
-    activeMatchCounts = activity.match_counts_by_date || {};
-    renderHeatmap();
+    renderHeatmap(activity.match_counts_by_date ?? {});
     initHeatmapScrollSync();
 }
 
-function renderHeatmap() {
+function renderHeatmap(activeMatchCounts) {
     const wrapper = $('heatmapMonthsWrapper');
     if (!wrapper) return;
     wrapper.innerHTML = '';
@@ -75,9 +77,9 @@ function renderHeatmap() {
     const dates = Object.keys(activeMatchCounts).sort();
     let totalMonths = 8;
     if (dates.length > 0) {
-        const earliest = new Date(dates[0]);
-        const diff = (now.getFullYear() - earliest.getFullYear()) * 12 + (now.getMonth() - earliest.getMonth()) + 1;
-        totalMonths = Math.max(8, Math.min(24, diff));
+        const [year, month] = dates[0].split('-').map(Number);
+        const diff = (now.getFullYear() - year) * 12 + now.getMonth() + 2 - month;
+        totalMonths = Math.max(8, diff);
     }
 
     // Генеруємо місяці хронологічно зліва направо (від найстарішого до поточного)
@@ -140,7 +142,7 @@ function renderHeatmap() {
         }
 
         monthHtml += `</div></div>`;
-        wrapper.innerHTML += monthHtml;
+        wrapper.insertAdjacentHTML('beforeend', monthHtml);
     }
 }
 
