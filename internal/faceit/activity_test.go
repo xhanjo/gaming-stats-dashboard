@@ -1,13 +1,8 @@
 package faceit
 
 import (
-	"database/sql"
-	"encoding/json"
-	"os"
 	"testing"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 func TestCalculatePlayActivity_Synthetic(t *testing.T) {
@@ -65,29 +60,13 @@ func TestFormatHourDisplay(t *testing.T) {
 	}
 }
 
-func TestCalculatePlayActivity_RealDataMatch(t *testing.T) {
-	if _, err := os.Stat("../../stats.db"); os.IsNotExist(err) {
-		t.Skip("stats.db does not exist")
-	}
-
-	db, err := sql.Open("sqlite", "../../stats.db")
-	if err != nil {
-		t.Fatalf("Failed to open stats.db: %v", err)
-	}
-	defer db.Close()
-
-	var historyJSON string
-	err = db.QueryRow("SELECT recent_history FROM players WHERE nickname = 'xhanjo' COLLATE NOCASE").Scan(&historyJSON)
-	if err != nil {
-		t.Fatalf("Failed to get player history: %v", err)
-	}
-
+func TestCalculatePlayActivity_LongHistory(t *testing.T) {
+	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	var matches []PlayerMatchStats
-	if err := json.Unmarshal([]byte(historyJSON), &matches); err != nil {
-		t.Fatalf("Failed to unmarshal history: %v", err)
+	for i := range 200 {
+		matches = append(matches, PlayerMatchStats{CreatedAt1: now.Add(-time.Duration(i) * 7 * time.Hour).Unix(), Result: []string{"0", "1"}[i%2]})
 	}
-
-	act := CalculatePlayActivity(matches)
+	act := CalculatePlayActivityAt(matches, now)
 	if act == nil {
 		t.Fatal("Expected non-nil report")
 	}
